@@ -2,12 +2,14 @@
 
 用 GitHub Actions 给免费的 InstaBox 机器做「跑 7 小时 50 分钟 → 停 10 分钟 → 自动继续」的循环。
 
+支持**多个 InstaBox 账号 / API key**；默认通过 API 自动获取每个 key 名下的全部机器，不需要逐台填写机器 ID。
+
 跑在 GitHub 的服务器上，所以：不需要你的电脑开机，不需要公网入口，也不需要那台云主机自己活着。
 runner 只做一件事——出站访问 `api.instabox.sh`。
 
 ## 它每次被叫醒时做什么
 
-调度是每 10 分钟一次，每次只判断一件事：
+调度是每 10 分钟一次。每次先按 key 调 `GET /v1/machines`（自动翻页），再对每台机器判断：
 
 | 机器的状态 | 动作 |
 |---|---|
@@ -16,7 +18,10 @@ runner 只做一件事——出站访问 `api.instabox.sh`。
 | `suspended` / `stopped` 且冷却已过 | 直接拉起（这是平台到点回收后的兜底） |
 | 冷却中 | 等待，什么都不做 |
 
-连续运行时间优先取 API 返回的 `startedAt`，取不到才退回仓库里的 `state.json`。
+连续运行时间优先取 API 返回的 `startedAt`（以及新字段 `runStartedAt`），取不到才退回仓库里的 `state.json`。
+
+`state.json` 按 machine ID 分开记录；即使同一轮发现多台机器，也由主进程统一写入，不会并行覆盖。
+某个账号的 key 失效或列表请求失败时，其它账号仍会继续，最后 workflow 返回非 0 以便告警。
 
 ## 部署
 
@@ -32,15 +37,35 @@ git commit -m "init"
 gh repo create instabox-keeper --public --source=. --push
 ```
 
-### 2. 加两个配置
+### 2. 加配置
+
+多账号推荐用新的 `INSTABOX_API_KEYS`：每行一个 key，可写成 `label=key` 方便看日志；
+也支持逗号分隔。label 只是本地名字，不会发给 InstaBox，也不要填密码。
 
 ```bash
-# 必填：InstaBox 后台的 API key
-gh secret set INSTABOX_API_KEY
+gh secret set INSTABOX_API_KEYS <<'EOF'
+main=ibk_第一个账号的key
+backup=ibk_第二个账号的key
+EOF
+```
 
-# 可选：机器 ID（不设就用 workflow 里的默认值）
+只填一个 key 也可以，继续使用旧配置：
+
+```bash
+gh secret set INSTABOX_API_KEY
+```
+
+两个 secret 同时存在时，优先使用 `INSTABOX_API_KEYS`。
+
+默认会管理每个 key 下的**全部机器**。如果只想管理其中一台，再设置可选变量：
+
+```bash
+# 可选：机器 ID（不设就自动发现并管理该 key 下的全部机器）
 gh variable set INSTABOX_MACHINE_ID
 ```
+
+机器 ID 可以从 `GET /v1/machines` 返回的 `id` 字段取得，也可以不填，让脚本自动发现。
+注意：`MACHINE_ID` 只是旧的单账号开关；多账号模式下会忽略它，始终自动管理每个 key 下的全部机器。
 
 ### 3. 手动跑一次验证
 
@@ -91,7 +116,7 @@ workflow。这个设计里 `state.json` 会被自动提交，正好能续命；�
 PY_BIN=$(command -v python3) bash test/run_test.sh
 ```
 
-覆盖 4 个场景：到点循环、未到点不动、平台停掉后拉起、冷却期内等待。
+覆盖 6 个场景：到点循环、未到点不动、平台停掉后拉起、冷却期内等待、多 key 自动发现（含分页）、单个 key 失效时其它账号继续。
 
 ## 文件
 
@@ -99,5 +124,5 @@ PY_BIN=$(command -v python3) bash test/run_test.sh
 keeper.sh                          # 全部逻辑
 .github/workflows/instabox-keeper.yml
 test/mock_instabox.py              # 假 API
-test/run_test.sh                   # 10 条断言
+test/run_test.sh                   # 18 条断言
 ```

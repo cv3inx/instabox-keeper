@@ -1,6 +1,7 @@
 name: instabox-keeper
 
 # 免费 InstaBox 机器的「跑 7h50m → 停 10m → 继续」循环。
+# 支持多个 API key：每个 key 自动列出它名下的全部机器。
 # GitHub 的服务器每 10 分钟来看一眼，不需要你的电脑开机，也不需要任何公网入口
 # （runner 只出站访问 api.instabox.sh）。
 #
@@ -23,16 +24,22 @@ jobs:
   keepalive:
     runs-on: ubuntu-latest
     # 停完要等 10 分钟再起，加上停止落地的轮询，留足余量
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
       - name: Run keeper
         env:
+          # 新配置：每行一个 API key；也支持 label=key 和逗号分隔。
+          INSTABOX_API_KEYS: ${{ secrets.INSTABOX_API_KEYS }}
+          # 旧配置保留兼容；INSTABOX_API_KEYS 非空时优先使用它。
           INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
-          MACHINE_ID: ${{ vars.INSTABOX_MACHINE_ID || 'm_agq2un6dgudykjyt4ly2uvqehy' }}
+          # 默认留空：自动获取每个 key 下的全部机器。
+          # 想只管理某台机器时，再设 vars.INSTABOX_MACHINE_ID。
+          MACHINE_ID: ${{ vars.INSTABOX_MACHINE_ID }}
           RUN_MINUTES: '470'   # 7 小时 50 分钟
           REST_MINUTES: '10'
+          MAX_PARALLEL: '8'    # 不同账号/机器并行休息，避免串行等待
         run: bash keeper.sh
 
       - name: Persist state

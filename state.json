@@ -1,4 +1,12 @@
 {
   "lastStart": 1794365988,
-  "updatedAt": "2026-11-11T02:59:48Z"
+  "updatedAt": "2026-12-09T00:00:03Z",
+  "machines": {
+    "m_agre6qjarabzc7p53hzuoue74y": {
+      "account": "account-1",
+      "name": "morph",
+      "lastStart": 1796774403,
+      "updatedAt": "2026-12-09T00:00:03Z"
+    }
+  }
 }
